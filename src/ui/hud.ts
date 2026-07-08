@@ -1,82 +1,75 @@
-import { BODIES, formatDistance } from "../data/bodies.js";
+import { BODIES, formatDistance } from "../data/bodies";
+import {
+  sliderToDaysPerSecond,
+  formatSpeed,
+  formatSimDate,
+  formatPeriod,
+  formatScientific,
+  capitalize,
+  lighten,
+  darken,
+} from "./format";
 
-/**
- * Map slider 0–100 to time scale (Earth days per second).
- * Log-ish curve for fine control at low speeds and huge epochs at high.
- */
-export function sliderToDaysPerSecond(slider) {
-  if (slider <= 0) return 0;
-  // 0 → 0, 1 → ~1e-5 (near realtime), 30 → ~1 (1 day/s), 50 → ~30, 100 → ~50000
-  const t = slider / 100;
-  return Math.pow(10, t * 7.7 - 2.5); // ~0.003 .. ~50118 days/s
+export interface HUDCallbacks {
+  onTimeScale?: (daysPerSecond: number) => void;
+  onResetTime?: () => void;
+  onSelect?: (id: string | null) => void;
+  onFocus?: (id: string) => void;
+  onHome?: () => void;
+  onToggleOrbits?: (v: boolean) => void;
+  onToggleLabels?: (v: boolean) => void;
+  onToggleAsteroids?: (v: boolean) => void;
+  onToggleBloom?: (v: boolean) => void;
 }
 
-export function formatSpeed(daysPerSec) {
-  if (daysPerSec === 0) return "Paused";
-  if (daysPerSec < 1 / 86400) return "Realtime";
-  if (daysPerSec < 1 / 3600) {
-    const s = daysPerSec * 86400;
-    return `${s.toFixed(1)}× realtime`;
-  }
-  if (daysPerSec < 1) {
-    const hours = daysPerSec * 24;
-    if (hours < 1) return `${(hours * 60).toFixed(1)} min / sec`;
-    return `${hours.toFixed(1)} hr / sec`;
-  }
-  if (daysPerSec < 30) return `${daysPerSec.toFixed(1)} day / sec`;
-  if (daysPerSec < 365) return `${(daysPerSec / 7).toFixed(1)} wk / sec`;
-  if (daysPerSec < 3650) return `${(daysPerSec / 365.25).toFixed(1)} yr / sec`;
-  if (daysPerSec < 36525) return `${(daysPerSec / 365.25).toFixed(0)} yr / sec`;
-  return `${(daysPerSec / 365.25 / 100).toFixed(1)} c / sec`;
+export interface HUDController {
+  selectBody(id: string, focus?: boolean): void;
+  clearSelection(): void;
+  updateDate(simDays: number): void;
+  updateFps(fps: number): void;
+  hideLoading(): void;
+  readonly selectedId: string | null;
 }
 
-export function formatSimDate(simDays) {
-  // Epoch: Jan 1, 2024
-  const epoch = new Date(Date.UTC(2024, 0, 1));
-  const ms = simDays * 86400000;
-  const d = new Date(epoch.getTime() + ms);
-  return d.toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+function requireEl<T extends Element>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing required element #${id}`);
+  return el as unknown as T;
 }
 
-export function initHUD(callbacks) {
+export function initHUD(callbacks: HUDCallbacks): HUDController {
   const els = {
-    bodyList: document.getElementById("body-list"),
-    bodyCount: document.getElementById("body-count"),
-    infoPanel: document.getElementById("info-panel"),
-    infoName: document.getElementById("info-name"),
-    infoType: document.getElementById("info-type"),
-    infoSwatch: document.getElementById("info-swatch"),
-    infoGrid: document.getElementById("info-grid"),
-    closeInfo: document.getElementById("close-info"),
-    focusBody: document.getElementById("focus-body"),
-    timeScale: document.getElementById("time-scale"),
-    timeScaleLabel: document.getElementById("time-scale-label"),
-    speedDisplay: document.getElementById("speed-display"),
-    simDate: document.getElementById("sim-date"),
-    fpsValue: document.getElementById("fps-value"),
-    btnPlay: document.getElementById("btn-play"),
-    iconPlay: document.getElementById("icon-play"),
-    iconPause: document.getElementById("icon-pause"),
-    btnResetTime: document.getElementById("btn-reset-time"),
-    btnHome: document.getElementById("btn-home"),
-    toggleOrbits: document.getElementById("toggle-orbits"),
-    toggleLabels: document.getElementById("toggle-labels"),
-    toggleAsteroids: document.getElementById("toggle-asteroids"),
-    toggleBloom: document.getElementById("toggle-bloom"),
-    presets: document.querySelectorAll(".preset"),
-    loading: document.getElementById("loading"),
+    bodyList: requireEl<HTMLUListElement>("body-list"),
+    bodyCount: requireEl<HTMLElement>("body-count"),
+    infoPanel: requireEl<HTMLElement>("info-panel"),
+    infoName: requireEl<HTMLElement>("info-name"),
+    infoType: requireEl<HTMLElement>("info-type"),
+    infoSwatch: requireEl<HTMLElement>("info-swatch"),
+    infoGrid: requireEl<HTMLElement>("info-grid"),
+    closeInfo: requireEl<HTMLButtonElement>("close-info"),
+    focusBody: requireEl<HTMLButtonElement>("focus-body"),
+    timeScale: requireEl<HTMLInputElement>("time-scale"),
+    timeScaleLabel: requireEl<HTMLElement>("time-scale-label"),
+    speedDisplay: requireEl<HTMLElement>("speed-display"),
+    simDate: requireEl<HTMLElement>("sim-date"),
+    fpsValue: requireEl<HTMLElement>("fps-value"),
+    btnPlay: requireEl<HTMLButtonElement>("btn-play"),
+    iconPlay: requireEl<HTMLElement>("icon-play"),
+    iconPause: requireEl<HTMLElement>("icon-pause"),
+    btnResetTime: requireEl<HTMLButtonElement>("btn-reset-time"),
+    btnHome: requireEl<HTMLButtonElement>("btn-home"),
+    toggleOrbits: requireEl<HTMLInputElement>("toggle-orbits"),
+    toggleLabels: requireEl<HTMLInputElement>("toggle-labels"),
+    toggleAsteroids: requireEl<HTMLInputElement>("toggle-asteroids"),
+    toggleBloom: requireEl<HTMLInputElement>("toggle-bloom"),
+    presets: document.querySelectorAll<HTMLButtonElement>(".preset"),
+    loading: requireEl<HTMLElement>("loading"),
   };
 
-  let selectedId = null;
+  let selectedId: string | null = null;
   let paused = false;
   let lastSlider = Number(els.timeScale.value);
 
-  // Build body list
   els.bodyCount.textContent = String(BODIES.length);
   for (const b of BODIES) {
     const li = document.createElement("li");
@@ -104,17 +97,15 @@ export function initHUD(callbacks) {
     els.bodyList.appendChild(li);
   }
 
-  function selectBody(id, focus = false) {
+  function selectBody(id: string, focus = false): void {
     selectedId = id;
     const data = BODIES.find((b) => b.id === id);
     if (!data) return;
 
-    // List active state
-    els.bodyList.querySelectorAll(".body-item").forEach((el) => {
+    els.bodyList.querySelectorAll<HTMLElement>(".body-item").forEach((el) => {
       el.classList.toggle("active", el.dataset.id === id);
     });
 
-    // Info panel
     els.infoPanel.classList.remove("hidden");
     els.infoName.textContent = data.name;
     els.infoType.textContent = data.type;
@@ -128,7 +119,7 @@ export function initHUD(callbacks) {
       els.infoSwatch.style.boxShadow = `0 0 16px ${hex}66`;
     }
 
-    const rows = [];
+    const rows: [string, string][] = [];
     if (data.distance > 0) {
       rows.push(["Distance", formatDistance(data.distance)]);
       rows.push(["Orbital period", formatPeriod(data.period)]);
@@ -146,16 +137,14 @@ export function initHUD(callbacks) {
     }
 
     els.infoGrid.innerHTML = rows
-      .map(
-        ([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`
-      )
+      .map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`)
       .join("");
 
     callbacks.onSelect?.(id);
     if (focus) callbacks.onFocus?.(id);
   }
 
-  function clearSelection() {
+  function clearSelection(): void {
     selectedId = null;
     els.infoPanel.classList.add("hidden");
     els.bodyList.querySelectorAll(".body-item").forEach((el) => {
@@ -164,8 +153,7 @@ export function initHUD(callbacks) {
     callbacks.onSelect?.(null);
   }
 
-  // Time scale
-  function applySlider(val, fromPreset = false) {
+  function applySlider(val: string | number, fromPreset = false): void {
     lastSlider = Number(val);
     els.timeScale.value = String(lastSlider);
     els.timeScale.style.setProperty("--pct", `${lastSlider}%`);
@@ -184,7 +172,7 @@ export function initHUD(callbacks) {
       paused = false;
       updatePlayIcons();
     }
-    applySlider(e.target.value);
+    applySlider((e.target as HTMLInputElement).value);
   });
 
   els.presets.forEach((btn) => {
@@ -208,7 +196,7 @@ export function initHUD(callbacks) {
     });
   });
 
-  function updatePlayIcons() {
+  function updatePlayIcons(): void {
     els.iconPlay.style.display = paused ? "block" : "none";
     els.iconPause.style.display = paused ? "none" : "block";
   }
@@ -241,32 +229,30 @@ export function initHUD(callbacks) {
   });
 
   els.toggleOrbits.addEventListener("change", (e) => {
-    callbacks.onToggleOrbits?.(e.target.checked);
+    callbacks.onToggleOrbits?.((e.target as HTMLInputElement).checked);
   });
   els.toggleLabels.addEventListener("change", (e) => {
-    callbacks.onToggleLabels?.(e.target.checked);
+    callbacks.onToggleLabels?.((e.target as HTMLInputElement).checked);
   });
   els.toggleAsteroids.addEventListener("change", (e) => {
-    callbacks.onToggleAsteroids?.(e.target.checked);
+    callbacks.onToggleAsteroids?.((e.target as HTMLInputElement).checked);
   });
   els.toggleBloom.addEventListener("change", (e) => {
-    callbacks.onToggleBloom?.(e.target.checked);
+    callbacks.onToggleBloom?.((e.target as HTMLInputElement).checked);
   });
 
-  // Init defaults
   applySlider(els.timeScale.value, true);
   document.querySelector('.preset[data-speed="30"]')?.classList.add("active");
   updatePlayIcons();
-  // Start with sun selected but panel visible
   selectBody("sun", false);
 
   return {
     selectBody,
     clearSelection,
-    updateDate(simDays) {
+    updateDate(simDays: number) {
       els.simDate.textContent = formatSimDate(simDays);
     },
-    updateFps(fps) {
+    updateFps(fps: number) {
       els.fpsValue.textContent = String(Math.round(fps));
     },
     hideLoading() {
@@ -278,41 +264,9 @@ export function initHUD(callbacks) {
   };
 }
 
-function formatPeriod(days) {
-  if (days < 400) return `${days.toFixed(1)} days`;
-  return `${(days / 365.25).toFixed(2)} years`;
-}
-
-function formatScientific(n) {
-  if (n === 0) return "0";
-  if (n >= 1000) return `×${n.toExponential(1)}`;
-  if (n >= 10) return `×${n.toFixed(0)}`;
-  if (n >= 1) return `×${n.toFixed(1)}`;
-  return `×${n.toExponential(1)}`;
-}
-
-function capitalize(s) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function lighten(hex, pct) {
-  const n = parseInt(hex.slice(1), 16);
-  let r = (n >> 16) & 255,
-    g = (n >> 8) & 255,
-    b = n & 255;
-  r = Math.min(255, r + (255 - r) * (pct / 100));
-  g = Math.min(255, g + (255 - g) * (pct / 100));
-  b = Math.min(255, b + (255 - b) * (pct / 100));
-  return `rgb(${r | 0},${g | 0},${b | 0})`;
-}
-
-function darken(hex, pct) {
-  const n = parseInt(hex.slice(1), 16);
-  let r = (n >> 16) & 255,
-    g = (n >> 8) & 255,
-    b = n & 255;
-  r = r * (1 - pct / 100);
-  g = g * (1 - pct / 100);
-  b = b * (1 - pct / 100);
-  return `rgb(${r | 0},${g | 0},${b | 0})`;
-}
+// Re-export pure helpers for consumers that imported from hud previously
+export {
+  sliderToDaysPerSecond,
+  formatSpeed,
+  formatSimDate,
+} from "./format";

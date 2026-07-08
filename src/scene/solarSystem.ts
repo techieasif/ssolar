@@ -1,19 +1,66 @@
 import * as THREE from "three";
-import { BODIES, AU, visualRadius } from "../data/bodies.js";
+import {
+  BODIES,
+  AU,
+  visualRadius,
+  type BodyData,
+  type MoonData,
+  type RingsData,
+} from "../data/bodies";
+import { keplerPosition, hashPhase, mixColors } from "./math";
+
+export interface MoonEntity {
+  pivot: THREE.Group;
+  mesh: THREE.Mesh;
+  data: MoonData;
+  update(simDays: number, dtDays: number): void;
+}
+
+export interface BodyEntity {
+  data: BodyData;
+  pivot: THREE.Group;
+  bodyGroup: THREE.Group;
+  mesh: THREE.Object3D;
+  moons: MoonEntity[];
+  label: THREE.Sprite;
+  radius: number;
+  isSun: boolean;
+  phase: number;
+  update(simDays: number, dtDays: number): void;
+  getWorldPosition(target?: THREE.Vector3): THREE.Vector3;
+}
+
+export interface AsteroidBelt {
+  group: THREE.Group;
+  update(dtDays: number): void;
+}
+
+export interface SolarSystem {
+  root: THREE.Group;
+  entities: BodyEntity[];
+  orbitLines: THREE.Group;
+  asteroids: AsteroidBelt;
+  labelSprites: THREE.Sprite[];
+  setOrbitsVisible(v: boolean): void;
+  setLabelsVisible(v: boolean): void;
+  setAsteroidsVisible(v: boolean): void;
+  update(simDays: number, dtDays: number): void;
+  getEntity(id: string): BodyEntity | undefined;
+}
 
 /**
  * Build the full solar system: sun, planets, moons, orbits, asteroids.
  */
-export function createSolarSystem(scene) {
+export function createSolarSystem(scene: THREE.Scene): SolarSystem {
   const root = new THREE.Group();
   root.name = "solarSystem";
 
-  const entities = [];
+  const entities: BodyEntity[] = [];
   const orbitLines = new THREE.Group();
   orbitLines.name = "orbits";
   root.add(orbitLines);
 
-  const labelSprites = [];
+  const labelSprites: THREE.Sprite[] = [];
 
   for (const data of BODIES) {
     const entity = createBody(data, orbitLines, labelSprites);
@@ -32,35 +79,38 @@ export function createSolarSystem(scene) {
     orbitLines,
     asteroids,
     labelSprites,
-    setOrbitsVisible(v) {
+    setOrbitsVisible(v: boolean) {
       orbitLines.visible = v;
     },
-    setLabelsVisible(v) {
+    setLabelsVisible(v: boolean) {
       for (const s of labelSprites) s.visible = v;
     },
-    setAsteroidsVisible(v) {
+    setAsteroidsVisible(v: boolean) {
       asteroids.group.visible = v;
     },
-    update(simDays, dtDays) {
+    update(simDays: number, dtDays: number) {
       for (const e of entities) {
         e.update(simDays, dtDays);
       }
       asteroids.update(dtDays);
     },
-    getEntity(id) {
+    getEntity(id: string) {
       return entities.find((e) => e.data.id === id);
     },
   };
 }
 
-function createBody(data, orbitLines, labelSprites) {
+function createBody(
+  data: BodyData,
+  orbitLines: THREE.Group,
+  labelSprites: THREE.Sprite[]
+): BodyEntity {
   const pivot = new THREE.Group();
   pivot.name = data.id;
 
   const isSun = data.id === "sun";
   const radius = visualRadius(data.radius, isSun);
 
-  // Orbital frame: incline then place on semi-major axis
   const orbitFrame = new THREE.Group();
   orbitFrame.rotation.x = THREE.MathUtils.degToRad(data.inclination || 0);
   pivot.add(orbitFrame);
@@ -68,24 +118,20 @@ function createBody(data, orbitLines, labelSprites) {
   const bodyGroup = new THREE.Group();
   orbitFrame.add(bodyGroup);
 
-  let mesh;
-  let glow = null;
-  let atmosphere = null;
+  let mesh: THREE.Object3D;
 
   if (isSun) {
     mesh = createSun(radius);
-    // Strong point light from the sun
     const light = new THREE.PointLight(0xfff0dd, 2.8, 0, 0.35);
     light.position.set(0, 0, 0);
     bodyGroup.add(light);
 
-    // Soft fill so night sides aren't pure black
     const ambientBoost = new THREE.PointLight(0xffcc88, 0.15, 80, 1);
     bodyGroup.add(ambientBoost);
   } else {
     mesh = createPlanetMesh(data, radius);
     if (data.atmosphere) {
-      atmosphere = createAtmosphere(radius, data.atmosphere);
+      const atmosphere = createAtmosphere(radius, data.atmosphere);
       bodyGroup.add(atmosphere);
     }
   }
@@ -97,24 +143,20 @@ function createBody(data, orbitLines, labelSprites) {
     c.userData.bodyId = data.id;
   });
 
-  // Axial tilt
   if (data.axialTilt) {
     mesh.rotation.z = THREE.MathUtils.degToRad(data.axialTilt);
   }
 
-  // Rings
   if (data.rings) {
     const rings = createRings(radius, data.rings);
     rings.rotation.x = Math.PI / 2;
-    // Apply axial tilt to rings with the planet
     const ringHolder = new THREE.Group();
     ringHolder.rotation.z = THREE.MathUtils.degToRad(data.axialTilt || 0);
     ringHolder.add(rings);
     bodyGroup.add(ringHolder);
   }
 
-  // Moons
-  const moons = [];
+  const moons: MoonEntity[] = [];
   if (data.moons) {
     for (const m of data.moons) {
       const moon = createMoon(m, radius);
@@ -123,7 +165,6 @@ function createBody(data, orbitLines, labelSprites) {
     }
   }
 
-  // Orbit path
   if (!isSun && data.distance > 0) {
     const a = data.distance * AU;
     const e = data.eccentricity || 0;
@@ -132,16 +173,14 @@ function createBody(data, orbitLines, labelSprites) {
     orbitLines.add(orbit);
   }
 
-  // Label
   const label = createLabel(data.name);
   label.position.y = radius + 0.55;
   bodyGroup.add(label);
   labelSprites.push(label);
 
-  // Initial position from mean anomaly-ish (seed by id hash)
   const phase = hashPhase(data.id);
 
-  const entity = {
+  const entity: BodyEntity = {
     data,
     pivot,
     bodyGroup,
@@ -151,17 +190,15 @@ function createBody(data, orbitLines, labelSprites) {
     radius,
     isSun,
     phase,
-    update(simDays, dtDays) {
+    update(simDays: number, dtDays: number) {
       if (!isSun && data.period > 0) {
         const a = data.distance * AU;
         const e = data.eccentricity || 0;
-        // Mean anomaly advances with period
         const meanAnomaly = phase + (simDays / data.period) * Math.PI * 2;
         const { x, z } = keplerPosition(a, e, meanAnomaly);
         bodyGroup.position.set(x, 0, z);
       }
 
-      // Spin
       if (data.rotationPeriod) {
         const spin = (dtDays / Math.abs(data.rotationPeriod)) * Math.PI * 2;
         mesh.rotation.y += data.rotationPeriod < 0 ? -spin : spin;
@@ -176,24 +213,12 @@ function createBody(data, orbitLines, labelSprites) {
     },
   };
 
-  // Seed initial position
   entity.update(0, 0);
 
   return entity;
 }
 
-function keplerPosition(a, e, M) {
-  // Solve Kepler's equation for eccentric anomaly (few Newton iterations)
-  let E = M;
-  for (let i = 0; i < 6; i++) {
-    E = E - (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
-  }
-  const x = a * (Math.cos(E) - e);
-  const z = a * Math.sqrt(1 - e * e) * Math.sin(E);
-  return { x, z };
-}
-
-function createSun(radius) {
+function createSun(radius: number): THREE.Group {
   const group = new THREE.Group();
 
   const geo = new THREE.SphereGeometry(radius, 64, 64);
@@ -201,7 +226,6 @@ function createSun(radius) {
   const core = new THREE.Mesh(geo, mat);
   group.add(core);
 
-  // Procedural glowing corona shells
   const coronaMat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(0xffaa33) },
@@ -223,7 +247,6 @@ function createSun(radius) {
       varying vec3 vWorldPos;
       void main() {
         float fresnel = pow(1.0 - abs(dot(vNormal, vec3(0.0, 0.0, 1.0))), 2.2);
-        // approximate view-space fresnel
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float f = pow(1.0 - max(dot(vNormal, viewDir), 0.0), 2.5);
         vec3 col = uColor * (0.6 + f * 1.8);
@@ -240,11 +263,15 @@ function createSun(radius) {
   for (let i = 0; i < 3; i++) {
     const s = radius * (1.15 + i * 0.22);
     const shell = new THREE.Mesh(new THREE.SphereGeometry(s, 48, 48), coronaMat.clone());
-    shell.material.uniforms.uColor.value = new THREE.Color().setHSL(0.08 - i * 0.02, 0.9, 0.55 + i * 0.05);
+    const shellMat = shell.material as THREE.ShaderMaterial;
+    shellMat.uniforms.uColor.value = new THREE.Color().setHSL(
+      0.08 - i * 0.02,
+      0.9,
+      0.55 + i * 0.05
+    );
     group.add(shell);
   }
 
-  // Outer soft glow billboard-like sphere
   const glowGeo = new THREE.SphereGeometry(radius * 2.8, 32, 32);
   const glowMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -280,10 +307,9 @@ function createSun(radius) {
   return group;
 }
 
-function createPlanetMesh(data, radius) {
+function createPlanetMesh(data: BodyData, radius: number): THREE.Mesh {
   const geo = new THREE.SphereGeometry(radius, 48, 48);
 
-  // Canvas-based procedural texture for interest
   const map = createPlanetTexture(data);
   const mat = new THREE.MeshStandardMaterial({
     map,
@@ -299,34 +325,31 @@ function createPlanetMesh(data, radius) {
   return mesh;
 }
 
-function createPlanetTexture(data) {
+function createPlanetTexture(data: BodyData): THREE.CanvasTexture {
   const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("2D canvas context unavailable");
 
   const base = `#${data.color.toString(16).padStart(6, "0")}`;
   const sec = data.secondary
     ? `#${data.secondary.toString(16).padStart(6, "0")}`
     : base;
 
-  // Base fill
   ctx.fillStyle = base;
   ctx.fillRect(0, 0, size, size);
 
   if (data.bands) {
-    // Gas giant bands
     for (let y = 0; y < size; y++) {
       const t = y / size;
       const noise =
-        Math.sin(t * 40 + Math.sin(t * 12) * 2) * 0.5 +
-        Math.sin(t * 90) * 0.2;
+        Math.sin(t * 40 + Math.sin(t * 12) * 2) * 0.5 + Math.sin(t * 90) * 0.2;
       const mix = 0.5 + noise * 0.35;
       ctx.fillStyle = mixColors(base, sec, mix);
       ctx.fillRect(0, y, size, 1);
     }
-    // Storm swirl (Jupiter Great Red Spot-ish)
     if (data.id === "jupiter") {
       ctx.fillStyle = "rgba(180, 80, 40, 0.55)";
       ctx.beginPath();
@@ -334,12 +357,10 @@ function createPlanetTexture(data) {
       ctx.fill();
     }
   } else if (data.id === "earth") {
-    // Simple continents + oceans
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, size, size);
     ctx.fillStyle = sec;
     seedBlobs(ctx, size, 18, 0.08, 0.22);
-    // Ice caps
     ctx.fillStyle = "rgba(230, 240, 255, 0.85)";
     ctx.fillRect(0, 0, size, size * 0.08);
     ctx.fillRect(0, size * 0.92, size, size * 0.08);
@@ -352,10 +373,8 @@ function createPlanetTexture(data) {
     ctx.fillRect(0, 0, size, size * 0.06);
     ctx.fillRect(0, size * 0.94, size, size * 0.06);
   } else {
-    // Rocky mottling
     ctx.fillStyle = sec;
     seedBlobs(ctx, size, 22, 0.04, 0.12);
-    // Subtle craters
     for (let i = 0; i < 30; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
@@ -368,7 +387,6 @@ function createPlanetTexture(data) {
     }
   }
 
-  // Soft limb darkening gradient overlay
   const grad = ctx.createRadialGradient(
     size / 2,
     size / 2,
@@ -388,7 +406,13 @@ function createPlanetTexture(data) {
   return tex;
 }
 
-function seedBlobs(ctx, size, n, minR, maxR) {
+function seedBlobs(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  n: number,
+  minR: number,
+  maxR: number
+): void {
   for (let i = 0; i < n; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
@@ -407,22 +431,7 @@ function seedBlobs(ctx, size, n, minR, maxR) {
   }
 }
 
-function mixColors(a, b, t) {
-  const pa = parseInt(a.slice(1), 16);
-  const pb = parseInt(b.slice(1), 16);
-  const ar = (pa >> 16) & 255,
-    ag = (pa >> 8) & 255,
-    ab = pa & 255;
-  const br = (pb >> 16) & 255,
-    bg = (pb >> 8) & 255,
-    bb = pb & 255;
-  const r = Math.round(ar + (br - ar) * t);
-  const g = Math.round(ag + (bg - ag) * t);
-  const bl = Math.round(ab + (bb - ab) * t);
-  return `rgb(${r},${g},${bl})`;
-}
-
-function createAtmosphere(radius, color) {
+function createAtmosphere(radius: number, color: number): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(color) },
@@ -455,12 +464,11 @@ function createAtmosphere(radius, color) {
   return new THREE.Mesh(new THREE.SphereGeometry(radius * 1.08, 32, 32), mat);
 }
 
-function createRings(planetRadius, ringData) {
+function createRings(planetRadius: number, ringData: RingsData): THREE.Mesh {
   const inner = planetRadius * ringData.inner;
   const outer = planetRadius * ringData.outer;
   const geo = new THREE.RingGeometry(inner, outer, 128, 4);
 
-  // UV fix for ring texture look
   const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
   for (let i = 0; i < pos.count; i++) {
@@ -474,9 +482,10 @@ function createRings(planetRadius, ringData) {
   canvas.width = 512;
   canvas.height = 8;
   const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("2D canvas context unavailable");
   for (let x = 0; x < 512; x++) {
     const t = x / 512;
-    const gap = Math.abs(t - 0.55) < 0.04 ? 0.05 : 1; // Cassini-ish division
+    const gap = Math.abs(t - 0.55) < 0.04 ? 0.05 : 1;
     const noise = 0.55 + Math.sin(t * 80) * 0.15 + Math.sin(t * 200) * 0.1;
     const a = noise * gap * ringData.opacity;
     const c = new THREE.Color(ringData.color);
@@ -496,7 +505,7 @@ function createRings(planetRadius, ringData) {
   return new THREE.Mesh(geo, mat);
 }
 
-function createMoon(m, parentRadius) {
+function createMoon(m: MoonData, parentRadius: number): MoonEntity {
   const pivot = new THREE.Group();
   const r = Math.max(0.035, m.radius);
   const geo = new THREE.SphereGeometry(r, 16, 16);
@@ -515,7 +524,7 @@ function createMoon(m, parentRadius) {
     pivot,
     mesh,
     data: m,
-    update(simDays) {
+    update(simDays: number) {
       const angle = phase + (simDays / m.period) * Math.PI * 2;
       mesh.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
       mesh.rotation.y += 0.02;
@@ -523,8 +532,8 @@ function createMoon(m, parentRadius) {
   };
 }
 
-function createOrbitLine(a, e, color) {
-  const points = [];
+function createOrbitLine(a: number, e: number, color: number): THREE.Line {
+  const points: THREE.Vector3[] = [];
   const segments = 256;
   for (let i = 0; i <= segments; i++) {
     const M = (i / segments) * Math.PI * 2;
@@ -540,16 +549,16 @@ function createOrbitLine(a, e, color) {
   return new THREE.Line(geo, mat);
 }
 
-function createLabel(text) {
+function createLabel(text: string): THREE.Sprite {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 64;
   const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("2D canvas context unavailable");
   ctx.clearRect(0, 0, 256, 64);
   ctx.font = "600 28px Inter, system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  // Soft shadow
   ctx.fillStyle = "rgba(0,0,0,0.55)";
   ctx.fillText(text, 129, 34);
   ctx.fillStyle = "rgba(255,255,255,0.88)";
@@ -569,7 +578,7 @@ function createLabel(text) {
   return sprite;
 }
 
-function createAsteroidBelt() {
+function createAsteroidBelt(): AsteroidBelt {
   const count = 2800;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
@@ -591,7 +600,6 @@ function createAsteroidBelt() {
 
     phases[i] = angle;
     radii[i] = r;
-    // Keplerian-ish: closer asteroids orbit faster
     speeds[i] = (1 / Math.pow(r / AU, 1.5)) * 0.02;
 
     const shade = 0.35 + Math.random() * 0.35;
@@ -620,22 +628,17 @@ function createAsteroidBelt() {
 
   return {
     group,
-    update(dtDays) {
+    update(dtDays: number) {
       if (!group.visible) return;
-      const pos = geo.attributes.position.array;
+      const posAttr = geo.attributes.position;
+      const pos = posAttr.array as Float32Array;
       for (let i = 0; i < count; i++) {
         phases[i] += speeds[i] * dtDays;
         const r = radii[i];
         pos[i * 3] = Math.cos(phases[i]) * r;
         pos[i * 3 + 2] = Math.sin(phases[i]) * r;
       }
-      geo.attributes.position.needsUpdate = true;
+      posAttr.needsUpdate = true;
     },
   };
-}
-
-function hashPhase(id) {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return ((h >>> 0) % 1000) / 1000 * Math.PI * 2;
 }

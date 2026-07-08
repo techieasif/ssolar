@@ -7,15 +7,54 @@
 export const AU = 14; // scene units per AU
 export const DAY = 1; // internal time unit = 1 Earth day
 
+export type BodyInfo = Record<string, string>;
+
+export interface MoonData {
+  id: string;
+  name: string;
+  color: number;
+  distance: number;
+  period: number;
+  radius: number;
+}
+
+export interface RingsData {
+  inner: number;
+  outer: number;
+  color: number;
+  opacity: number;
+}
+
+export interface BodyData {
+  id: string;
+  name: string;
+  type: string;
+  color: number;
+  emissive?: number;
+  secondary?: number;
+  bands?: boolean;
+  rings?: RingsData;
+  distance: number;
+  period: number;
+  radius: number;
+  rotationPeriod: number;
+  axialTilt: number;
+  inclination: number;
+  eccentricity: number;
+  atmosphere?: number;
+  moons?: MoonData[];
+  info: BodyInfo;
+}
+
 /** Convert real radius (Earth=1) to scene units with legible min sizes */
-export function visualRadius(earthRadii, isSun = false) {
+export function visualRadius(earthRadii: number, isSun = false): number {
   if (isSun) return 2.4;
   // Soft log scale so outer giants stay impressive without swallowing the system
   const base = Math.pow(earthRadii, 0.55) * 0.38;
   return Math.max(0.12, Math.min(base, 1.35));
 }
 
-export const BODIES = [
+export const BODIES: readonly BodyData[] = [
   {
     id: "sun",
     name: "Sun",
@@ -216,10 +255,14 @@ export const BODIES = [
       year: "164.8 Earth years",
     },
   },
-];
+] as const;
 
-export function formatDistance(au) {
+export function formatDistance(au: number): string {
   if (au === 0) return "—";
   if (au < 0.01) return `${(au * 149597870.7).toFixed(0)} km`;
   return `${au.toFixed(3)} AU`;
+}
+
+export function getBodyById(id: string): BodyData | undefined {
+  return BODIES.find((b) => b.id === id);
 }
