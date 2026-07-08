@@ -1,6 +1,6 @@
 # Cosmos — Solar System Simulator
 
-An interactive 3D solar system built with [Three.js](https://threejs.org/) and [Vite](https://vitejs.dev/). Explore the Sun, planets, moons, and asteroid belt with a glassmorphic HUD, time controls, and bloom lighting.
+An interactive 3D solar system built with [Three.js](https://threejs.org/), [TypeScript](https://www.typescriptlang.org/), and [Vite](https://vitejs.dev/). Explore the Sun, planets, moons, and asteroid belt with a glassmorphic HUD, time controls, and bloom lighting.
 
 ## Features
 
@@ -16,8 +16,9 @@ An interactive 3D solar system built with [Three.js](https://threejs.org/) and [
 | Tool | Role |
 |------|------|
 | Three.js | WebGL scene, materials, OrbitControls, bloom |
+| TypeScript | Strict typing across app, scene, and data |
 | Vite | Dev server and production build |
-| Vanilla JS (ES modules) | App logic, no framework |
+| Vitest | Unit tests for pure math and formatters |
 
 ## Quick start
 
@@ -27,6 +28,12 @@ npm install
 
 # Dev server (hot reload)
 npm run dev
+
+# Typecheck
+npm run typecheck
+
+# Unit tests
+npm test
 
 # Production build → dist/
 npm run build
@@ -54,17 +61,25 @@ Open the URL Vite prints (usually `http://localhost:5173`).
 
 ```
 ssolar/
-├── index.html          # Shell + HUD markup
-├── public/             # Static assets (favicon)
+├── index.html              # Shell + HUD markup
+├── public/                 # Static assets (favicon)
 ├── src/
-│   ├── main.js         # Renderer, camera, sim loop
-│   ├── style.css       # HUD and layout styles
-│   ├── data/bodies.js  # Body metadata (AU, periods, facts)
+│   ├── main.ts             # Renderer, camera, sim loop
+│   ├── style.css           # HUD and layout styles
+│   ├── data/
+│   │   ├── bodies.ts       # Body metadata + visualRadius
+│   │   └── bodies.test.ts
 │   ├── scene/
-│   │   ├── solarSystem.js
-│   │   └── starfield.js
-│   └── ui/hud.js       # UI bindings and selection
-└── package.json
+│   │   ├── math.ts         # Kepler, hashPhase, easeInOut
+│   │   ├── math.test.ts
+│   │   ├── solarSystem.ts
+│   │   └── starfield.ts
+│   └── ui/
+│       ├── format.ts       # Time/speed/date formatters
+│       ├── format.test.ts
+│       └── hud.ts
+├── package.json
+└── tsconfig.json
 ```
 
 ## License

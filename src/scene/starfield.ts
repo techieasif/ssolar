@@ -3,7 +3,7 @@ import * as THREE from "three";
 /**
  * Multi-layer starfield + subtle Milky Way band.
  */
-export function createStarfield(scene) {
+export function createStarfield(scene: THREE.Scene): THREE.Group {
   const group = new THREE.Group();
   group.name = "starfield";
 
@@ -22,7 +22,14 @@ export function createStarfield(scene) {
   return group;
 }
 
-function makeStars(count, minR, maxR, minSize, maxSize, colorful = false) {
+function makeStars(
+  count: number,
+  minR: number,
+  maxR: number,
+  minSize: number,
+  maxSize: number,
+  colorful = false
+): THREE.Points {
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
@@ -30,7 +37,6 @@ function makeStars(count, minR, maxR, minSize, maxSize, colorful = false) {
   const color = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
-    // Spherical shell distribution
     const u = Math.random();
     const v = Math.random();
     const theta = 2 * Math.PI * u;
@@ -42,13 +48,12 @@ function makeStars(count, minR, maxR, minSize, maxSize, colorful = false) {
     positions[i * 3 + 2] = r * Math.cos(phi);
 
     if (colorful && Math.random() < 0.35) {
-      // Spectral variety: blue-white, white, yellow, orange, red
       const roll = Math.random();
-      if (roll < 0.25) color.setHSL(0.6, 0.55, 0.85); // blue
-      else if (roll < 0.5) color.setHSL(0.12, 0.7, 0.8); // gold
-      else if (roll < 0.7) color.setHSL(0.05, 0.8, 0.7); // orange
-      else if (roll < 0.85) color.setHSL(0.0, 0.75, 0.65); // red
-      else color.setHSL(0.55, 0.2, 0.95); // white-blue
+      if (roll < 0.25) color.setHSL(0.6, 0.55, 0.85);
+      else if (roll < 0.5) color.setHSL(0.12, 0.7, 0.8);
+      else if (roll < 0.7) color.setHSL(0.05, 0.8, 0.7);
+      else if (roll < 0.85) color.setHSL(0.0, 0.75, 0.65);
+      else color.setHSL(0.55, 0.2, 0.95);
     } else {
       const t = 0.75 + Math.random() * 0.25;
       color.setRGB(t, t, t * (0.95 + Math.random() * 0.05));
@@ -87,7 +92,6 @@ function makeStars(count, minR, maxR, minSize, maxSize, colorful = false) {
         vec2 uv = gl_PointCoord - 0.5;
         float d = length(uv);
         float alpha = smoothstep(0.5, 0.08, d);
-        // Soft core
         float core = smoothstep(0.2, 0.0, d);
         vec3 col = vColor + core * 0.35;
         if (alpha < 0.01) discard;
@@ -102,7 +106,7 @@ function makeStars(count, minR, maxR, minSize, maxSize, colorful = false) {
   return new THREE.Points(geo, mat);
 }
 
-function makeMilkyWay() {
+function makeMilkyWay(): THREE.Points {
   const count = 6000;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
@@ -110,18 +114,15 @@ function makeMilkyWay() {
   const color = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
-    // Flattened galactic plane with noise
     const angle = Math.random() * Math.PI * 2;
     const r = 350 + Math.random() * 500;
     const thickness = (Math.random() - 0.5) * 80 * (0.3 + Math.random());
-    // Density higher toward center of band
     const bandWarp = Math.sin(angle * 2.3) * 40 + Math.cos(angle * 5.1) * 20;
 
     positions[i * 3] = Math.cos(angle) * r;
     positions[i * 3 + 1] = thickness + bandWarp * 0.15;
     positions[i * 3 + 2] = Math.sin(angle) * r * 0.55;
 
-    // Soft blue-purple-pink nebular hues
     const h = 0.55 + Math.random() * 0.15;
     const s = 0.25 + Math.random() * 0.35;
     const l = 0.45 + Math.random() * 0.35;
@@ -152,7 +153,7 @@ function makeMilkyWay() {
   return points;
 }
 
-function makeNebulaPoints() {
+function makeNebulaPoints(): THREE.Points {
   const count = 400;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
